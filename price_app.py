@@ -158,52 +158,114 @@ if 'logged_in' not in st.session_state: st.session_state['logged_in'] = False
 tab1, tab2 = st.tabs(["🔍 Public Search", "🔒 Admin Panel"])
 
 # ==========================================
-# TAB 1: DASHBOARD
+# TAB 1: PUBLIC VIEW (With Best Deal Highlight)
 # ==========================================
 with tab1:
     df = load_data()
     if not df.empty and 'needs_review' in df.columns:
         public_df = df[df['needs_review'] == False]
+        public_df.columns = public_df.columns.str.strip().str.lower()
         
-        if not public_df.empty:
-            public_df.columns = public_df.columns.str.strip().str.lower()
-            with st.expander("Filter Options"):
-                c1, c2 = st.columns(2)
-                all_stores = public_df['store'].unique().tolist()
-                selected_stores = c1.multiselect("Select Stores", all_stores, default=all_stores)
-                local_only = c2.checkbox("Show Local Stores Only")
+        # --- BASKET SESSION ---
+        if 'basket' not in st.session_state: st.session_state['basket'] = []
 
+        # --- SIDEBAR BASKET ---
+        with st.sidebar:
+            st.header("🛒 Basket")
+            if st.session_state['basket']:
+                total = sum(i['price'] for i in st.session_state['basket'])
+                st.metric("Total Cost", f"£{total:.2f}")
+                
+                with st.expander("See Items"):
+                    for item in st.session_state['basket']:
+                        st.caption(f"{item['product']} - £{item['price']} ({item['store']})")
+                
+                if st.button("🗑️ Empty Basket"):
+                    st.session_state['basket'] = []
+                    st.rerun()
+            else:
+                st.info("Empty")
+
+        # --- SEARCH UI ---
+        col_search, col_filter = st.columns([3, 1])
+        query = col_search.text_input("Find an item:", placeholder="e.g. Milk...")
+        
+        with col_filter.popover("Filters"):
+            stores = public_df['store'].unique().tolist()
+            sel_stores = st.multiselect("Stores", stores, default=stores)
+            local = st.checkbox("Local Only")
+
+        if query:
+            res = public_df[public_df['product'].str.contains(query, case=False, na=False)]
+            res = res[res['store'].isin(sel_stores)]
+            if local: res = res[res['is_local'] == True]
+
+            if not res.empty:
+                res = res.sort_values("price")
+                best_price = res.iloc[0]['price'] # Get the lowest price number
+                
+                # Winner Banner
+                st.success(f"🏆 Best Price: **£{best_price:.2f}** at **{res.iloc[0]['store']}**")
+                st.divider()
+
+                # --- RESULTS LIST WITH HIGHLIGHTS ---
+                for index, row in res.iterrows():
+                    # Create a container for each row
+                    c_name, c_price, c_store, c_btn = st.columns([3, 1.5, 2, 2])
+                    
+                    # 1. Product Name
+                    c_name.write(f"**{row['product']}**")
+                    
+                    # 2. Price (Green if best, normal if not)
+                    if row['price'] == best_price:
+                        c_price.markdown(f":green[**£{row['price']:.2f}**]")
+                    else:
+                        c_price.write(f"£{row['price']:.2f}")
+                        
+                    # 3. Store Name
+                    c_store.caption(row['store'])
+                    
+                    # 4. The Button (Highlight the winner!)
+                    btn_key = f"add_{index}_{row['store']}"
+                    
+                    if row['price'] == best_price:
+                        # PRIMARY BUTTON for the winner (Red/Filled)
+                        if c_btn.button("⭐ Add Best Deal", key=btn_key, type="primary"):
+                            st.session_state['basket'].append(row.to_dict())
+                            st.toast(f"Saved £{row['price']} deal!")
+                            st.rerun()
+                    else:
+                        # SECONDARY BUTTON for others (Grey/Outline)
+                        if c_btn.button("➕ Add", key=btn_key):
+                            st.session_state['basket'].append(row.to_dict())
+                            st.toast("Added to basket")
+                            st.rerun()
+                            
+            else:
+                st.warning("No matches.")
+                
+        # --- BASKET ANALYSIS ---
+        if st.session_state['basket']:
             st.divider()
-            query = st.text_input("Find an item:", placeholder="e.g. Milk...")
+            st.subheader("📊 Spending Analysis")
+            basket_df = pd.DataFrame(st.session_state['basket'])
+            
+            # Show breakdown by store
+            if not basket_df.empty:
+                c_chart, c_stats = st.columns([2, 1])
+                
+                with c_chart:
+                    store_totals = basket_df.groupby("store")['price'].sum().sort_values()
+                    st.bar_chart(store_totals, color="#ff4b4b")
+                
+                with c_stats:
+                    top_store = store_totals.idxmin()
+                    top_price = store_totals.min()
+                    st.success(f"💰 **{top_store}** is your cheapest store so far!")
+                    st.metric("Running Total", f"£{top_price:.2f}")
 
-            if query:
-                res = public_df[public_df['product'].str.contains(query, case=False, na=False)]
-                res = res[res['store'].isin(selected_stores)]
-                if local_only: res = res[res['is_local'] == True]
-
-                if not res.empty:
-                    res = res.sort_values("price")
-                    low = res.iloc[0]['price']; high = res.iloc[-1]['price']; savings = high - low
-                    m1, m2, m3 = st.columns(3)
-                    m1.metric("Best", f"£{low:.2f}"); m2.metric("High", f"£{high:.2f}"); m3.metric("Save", f"£{savings:.2f}")
-                    st.divider()
-                    
-                    c1, c2 = st.columns([1, 2])
-                    with c1:
-                        st.subheader("🏆 Winner")
-                        best = res.iloc[0]
-                        st.info(f"**{best['store']}**")
-                        st.write(f"# £{best['price']:.2f}")
-                        link = best['url'] if str(best['url']).startswith('http') else "#"
-                        st.link_button("Go to Store", link)
-                    with c2:
-                        st.bar_chart(res, x="store", y="price", color="#ff4b4b")
-                    
-                    st.write("### Full List")
-                    st.dataframe(res[['product', 'price', 'store', 'url']], use_container_width=True, hide_index=True, column_config={"price": st.column_config.NumberColumn("Price", format="£%.2f"), "url": st.column_config.LinkColumn("Link")})
-                else: st.warning("No matches.")
-        else: st.info("Database is connected but has no approved items.")
-    else: st.info("Connected to Google Sheets! Add items in Admin.")
+    else:
+        st.info("Database is empty or loading...")
 
 # ==========================================
 # TAB 2: ADMIN PANEL
