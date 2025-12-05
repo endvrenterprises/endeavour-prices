@@ -11,6 +11,38 @@ import html
 # --- PAGE SETUP ---
 st.set_page_config(page_title="Endeavour Price Comparator", page_icon="🛍️", layout="wide")
 st.title("🛍️ Endeavour Price Comparator")
+# ==========================================
+# 🌗 DARK MODE TOGGLE 
+# ==========================================
+with st.sidebar:
+    st.write("---") # Visual separator
+    dark_mode = st.toggle("🌙 Dark Mode", value=False)
+
+if dark_mode:
+    # This CSS forces the app into a Dark Theme visually
+    st.markdown("""
+    <style>
+        /* Main Background */
+        .stApp {
+            background-color: #0E1117;
+            color: #FAFAFA;
+        }
+        /* Sidebar Background */
+        [data-testid="stSidebar"] {
+            background-color: #262730;
+        }
+        /* Input Fields (Text boxes, number inputs) */
+        .stTextInput input, .stNumberInput input, .stSelectbox, .stTextArea textarea {
+            background-color: #262730 !important;
+            color: white !important;
+            border-color: #4b4b4b !important;
+        }
+        /* Tables */
+        .dataframe {
+            color: white !important; 
+        }
+    </style>
+    """, unsafe_allow_html=True)
 
 # --- GOOGLE SHEETS CONNECTION ---
 # We use caching so we don't spam Google with requests every second
@@ -308,7 +340,7 @@ with tab2:
                         else: st.warning("No prices found.")
 
         st.divider()
-        st.subheader("🛠️ Database Management")
+        st.subheader("🛠️ Database M anagement")
         admin_df = load_data()
         
         if not admin_df.empty:
